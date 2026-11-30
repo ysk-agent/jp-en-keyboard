@@ -12,7 +12,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 mkdir -p build
-swiftc -O -emit-executable -module-name PersonalIME \
+# SWIFT_TARGET allows cross-compiling (e.g. arm64 app from an Intel CI
+# runner): SWIFT_TARGET=arm64-apple-macosx14.0
+TARGET_FLAGS=()
+if [ -n "${SWIFT_TARGET:-}" ]; then
+  TARGET_FLAGS=(-target "$SWIFT_TARGET")
+fi
+swiftc -O -emit-executable -module-name PersonalIME "${TARGET_FLAGS[@]}" \
   -Xcc -fmodule-map-file="$PWD/Sources/ime_ffiFFI/module.modulemap" \
   -Xcc -I"$PWD/Sources/ime_ffiFFI" \
   -L "$PWD/../target/universal" -lime_ffi \

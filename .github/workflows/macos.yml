@@ -12,7 +12,10 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Intel runner: the arm64 hosted runners repeatedly failed to be
+    # acquired at all on 2026-11-30 (capacity). The app is cross-
+    # compiled to arm64 below, which is what the target Macs run.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -41,6 +44,8 @@ jobs:
           cp /tmp/bindings/ime_ffiFFI.modulemap macos/Sources/ime_ffiFFI/module.modulemap
 
       - name: Build the IME app
+        env:
+          SWIFT_TARGET: arm64-apple-macosx14.0
         run: bash macos/build.sh
 
       - name: Verify the bundle
