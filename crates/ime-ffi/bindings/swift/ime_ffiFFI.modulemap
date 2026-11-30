@@ -1,0 +1,4 @@
+module ime_ffiFFI {
+    header "ime_ffiFFI.h"
+    export *
+}

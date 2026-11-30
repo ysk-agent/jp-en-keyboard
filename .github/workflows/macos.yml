@@ -1,0 +1,57 @@
+name: macos-shell
+
+on:
+  push:
+    paths:
+      - "macos/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/macos.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust targets
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Build Rust core (both archs)
+        run: |
+          cargo build --release -p ime-ffi --target aarch64-apple-darwin
+          cargo build --release -p ime-ffi --target x86_64-apple-darwin
+          mkdir -p target/universal
+          lipo -create \
+            target/aarch64-apple-darwin/release/libime_ffi.a \
+            target/x86_64-apple-darwin/release/libime_ffi.a \
+            -output target/universal/libime_ffi.a
+          lipo -info target/universal/libime_ffi.a
+
+      - name: Regenerate UniFFI Swift bindings
+        run: |
+          cargo run -q -p ime-ffi --bin uniffi-bindgen -- generate \
+            --library target/aarch64-apple-darwin/release/libime_ffi.dylib \
+            --language swift --out-dir /tmp/bindings
+          cp /tmp/bindings/ime_ffi.swift macos/Sources/Generated/ime_ffi.swift
+          cp /tmp/bindings/ime_ffiFFI.h macos/Sources/ime_ffiFFI/ime_ffiFFI.h
+          cp /tmp/bindings/ime_ffiFFI.modulemap macos/Sources/ime_ffiFFI/module.modulemap
+
+      - name: Build the IME app
+        run: bash macos/build.sh
+
+      - name: Verify the bundle
+        run: |
+          plutil -lint macos/build/PersonalIME.app/Contents/Info.plist
+          test -x macos/build/PersonalIME.app/Contents/MacOS/PersonalIME
+          file macos/build/PersonalIME.app/Contents/MacOS/PersonalIME
+          codesign --verify macos/build/PersonalIME.app
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PersonalIME-app
+          path: macos/build/PersonalIME.app

@@ -1,0 +1,6 @@
+/target
+bench/.venv
+bench/_req.json
+*.log
+macos/.build
+macos/build

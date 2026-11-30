@@ -1,0 +1,9 @@
+[package]
+name = "ime-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ime-core = { path = "../../crates/ime-core" }
+ime-adapters = { path = "../../crates/ime-adapters" }

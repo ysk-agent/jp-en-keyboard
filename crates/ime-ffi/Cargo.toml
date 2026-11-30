@@ -1,0 +1,13 @@
+[package]
+name = "ime-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+ime-core = { path = "../ime-core" }
+ime-adapters = { path = "../ime-adapters" }
+uniffi = { version = "0.28", features = ["cli"] }
