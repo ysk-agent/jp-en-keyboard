@@ -60,3 +60,75 @@ jobs:
         with:
           name: PersonalIME-app
           path: macos/build/PersonalIME.app
+
+  verify-intel:
+    # Native verification on the Intel runner: the cross-compiled arm64
+    # app cannot execute here, so this job builds the x86_64 variant of
+    # the same code and actually runs it — workspace tests, install
+    # into ~/Library/Input Methods, TIS registration check, and a
+    # launch smoke test (process stays alive, no crash report).
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust targets
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Run workspace tests natively
+        run: cargo test --workspace
+
+      - name: Build Rust core (both archs)
+        run: |
+          cargo build --release -p ime-ffi --target aarch64-apple-darwin
+          cargo build --release -p ime-ffi --target x86_64-apple-darwin
+          mkdir -p target/universal
+          lipo -create \
+            target/aarch64-apple-darwin/release/libime_ffi.a \
+            target/x86_64-apple-darwin/release/libime_ffi.a \
+            -output target/universal/libime_ffi.a
+
+      - name: Regenerate UniFFI Swift bindings
+        run: |
+          cargo run -q -p ime-ffi --bin uniffi-bindgen -- generate \
+            --library target/x86_64-apple-darwin/release/libime_ffi.dylib \
+            --language swift --out-dir /tmp/bindings
+          cp /tmp/bindings/ime_ffi.swift macos/Sources/Generated/ime_ffi.swift
+          cp /tmp/bindings/ime_ffiFFI.h macos/Sources/ime_ffiFFI/ime_ffiFFI.h
+          cp /tmp/bindings/ime_ffiFFI.modulemap macos/Sources/ime_ffiFFI/module.modulemap
+
+      - name: Build the IME app (native x86_64)
+        env:
+          SWIFT_TARGET: x86_64-apple-macosx14.0
+        run: |
+          bash macos/build.sh
+          file macos/build/PersonalIME.app/Contents/MacOS/PersonalIME
+
+      - name: Install into Input Methods and register
+        run: |
+          mkdir -p "$HOME/Library/Input Methods"
+          rm -rf "$HOME/Library/Input Methods/PersonalIME.app"
+          cp -R macos/build/PersonalIME.app "$HOME/Library/Input Methods/"
+          LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          "$LSREGISTER" -f "$HOME/Library/Input Methods/PersonalIME.app" || true
+          ls -la "$HOME/Library/Input Methods/"
+
+      - name: Check TIS registration (observed, not gated)
+        run: |
+          swiftc -O -framework Carbon -framework Foundation \
+            -o /tmp/tis_check macos/tools/tis_check.swift
+          /tmp/tis_check || true
+
+      - name: Launch smoke test
+        run: |
+          open "$HOME/Library/Input Methods/PersonalIME.app"
+          sleep 5
+          if pgrep -x PersonalIME >/dev/null; then
+            echo "SMOKE_ALIVE=1"
+            pgrep -fl PersonalIME
+          else
+            echo "SMOKE_ALIVE=0"
+            ls "$HOME/Library/Logs/DiagnosticReports/" 2>/dev/null | grep -i personal || true
+            exit 1
+          fi
+          pkill -x PersonalIME || true
