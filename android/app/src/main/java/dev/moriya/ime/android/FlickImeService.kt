@@ -76,8 +76,9 @@ class FlickImeService : InputMethodService(), EngineEvents {
     private fun copyDictAsset(): File? {
         return try {
             val out = File(filesDir, "dict.tsv")
-            val assetSize = assets.openFd("dict.tsv").use { it.length }
-            if (!out.exists() || out.length() != assetSize) {
+            // Copy once; the bundled dictionary only changes with the
+            // app version, and a fresh install starts with no file.
+            if (!out.exists() || out.length() == 0L) {
                 assets.open("dict.tsv").use { input ->
                     out.outputStream().use { output -> input.copyTo(output) }
                 }
