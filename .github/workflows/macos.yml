@@ -115,9 +115,12 @@ jobs:
 
       - name: Check TIS registration (observed, not gated)
         run: |
-          swiftc -O -framework Carbon -framework Foundation \
-            -o /tmp/tis_check macos/tools/tis_check.swift
-          /tmp/tis_check || true
+          if swiftc -O -framework Carbon -framework Foundation \
+            -o /tmp/tis_check macos/tools/tis_check.swift; then
+            /tmp/tis_check || true
+          else
+            echo "TIS_CHECK_BUILD_FAILED=1"
+          fi
 
       - name: Launch smoke test
         run: |

@@ -20,16 +20,22 @@ guard let list = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [T
     exit(0)
 }
 
+// The kTISProperty* constants are not all exported to Swift under
+// their C names, so use the documented string values directly.
+let keyBundleID = "TISPropertyInputSourceBundleID" as CFString
+let keyLocalizedName = "TISPropertyLocalizedName" as CFString
+let keySourceID = "TISPropertyInputSourceID" as CFString
+
 var found: TISInputSource?
 for src in list {
     func prop(_ key: CFString) -> String? {
         guard let raw = TISGetInputSourceProperty(src, key) else { return nil }
         return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
     }
-    if prop(kTISPropertyInputSourceBundleID) == targetBundleID {
+    if prop(keyBundleID) == targetBundleID {
         found = src
-        print("TIS_NAME=\(prop(kTISPropertyLocalizedName) ?? "?")")
-        print("TIS_ID=\(prop(kTISPropertyInputSourceID) ?? "?")")
+        print("TIS_NAME=\(prop(keyLocalizedName) ?? "?")")
+        print("TIS_ID=\(prop(keySourceID) ?? "?")")
         break
     }
 }
