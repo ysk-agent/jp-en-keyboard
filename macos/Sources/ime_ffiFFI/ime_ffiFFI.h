@@ -260,7 +260,7 @@ typedef void (*UniffiCallbackInterfaceEngineEventsMethod0)(uint64_t, RustBuffer,
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_ENGINE_EVENTS_METHOD1
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_ENGINE_EVENTS_METHOD1
-typedef void (*UniffiCallbackInterfaceEngineEventsMethod1)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceEngineEventsMethod1)(uint64_t, RustBuffer, uint32_t, void* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
@@ -272,12 +272,20 @@ typedef void (*UniffiCallbackInterfaceEngineEventsMethod2)(uint64_t, RustBuffer,
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_ENGINE_EVENTS_METHOD3
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_ENGINE_EVENTS_METHOD3
+typedef void (*UniffiCallbackInterfaceEngineEventsMethod3)(uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_ENGINE_EVENTS
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_ENGINE_EVENTS
 typedef struct UniffiVTableCallbackInterfaceEngineEvents {
     UniffiCallbackInterfaceEngineEventsMethod0 _Nonnull onDisplay;
-    UniffiCallbackInterfaceEngineEventsMethod1 _Nonnull onCommit;
-    UniffiCallbackInterfaceEngineEventsMethod2 _Nonnull onDeciderError;
+    UniffiCallbackInterfaceEngineEventsMethod1 _Nonnull onCandidates;
+    UniffiCallbackInterfaceEngineEventsMethod2 _Nonnull onCommit;
+    UniffiCallbackInterfaceEngineEventsMethod3 _Nonnull onDeciderError;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceEngineEvents;
 
@@ -613,6 +621,12 @@ uint16_t uniffi_ime_ffi_checksum_constructor_imeengine_new(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_IME_FFI_CHECKSUM_METHOD_ENGINEEVENTS_ON_DISPLAY
 #define UNIFFI_FFIDEF_UNIFFI_IME_FFI_CHECKSUM_METHOD_ENGINEEVENTS_ON_DISPLAY
 uint16_t uniffi_ime_ffi_checksum_method_engineevents_on_display(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_IME_FFI_CHECKSUM_METHOD_ENGINEEVENTS_ON_CANDIDATES
+#define UNIFFI_FFIDEF_UNIFFI_IME_FFI_CHECKSUM_METHOD_ENGINEEVENTS_ON_CANDIDATES
+uint16_t uniffi_ime_ffi_checksum_method_engineevents_on_candidates(void
     
 );
 #endif

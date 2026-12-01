@@ -658,33 +658,40 @@ internal interface UniffiCallbackInterfaceEngineEventsMethod0 : com.sun.jna.Call
     fun callback(`uniffiHandle`: Long,`display`: RustBuffer.ByValue,`decided`: Byte,`confidence`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceEngineEventsMethod1 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`candidates`: RustBuffer.ByValue,`chosen`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceEngineEventsMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceEngineEventsMethod3 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-@Structure.FieldOrder("onDisplay", "onCommit", "onDeciderError", "uniffiFree")
+@Structure.FieldOrder("onDisplay", "onCandidates", "onCommit", "onDeciderError", "uniffiFree")
 internal open class UniffiVTableCallbackInterfaceEngineEvents(
     @JvmField internal var `onDisplay`: UniffiCallbackInterfaceEngineEventsMethod0? = null,
-    @JvmField internal var `onCommit`: UniffiCallbackInterfaceEngineEventsMethod1? = null,
-    @JvmField internal var `onDeciderError`: UniffiCallbackInterfaceEngineEventsMethod2? = null,
+    @JvmField internal var `onCandidates`: UniffiCallbackInterfaceEngineEventsMethod1? = null,
+    @JvmField internal var `onCommit`: UniffiCallbackInterfaceEngineEventsMethod2? = null,
+    @JvmField internal var `onDeciderError`: UniffiCallbackInterfaceEngineEventsMethod3? = null,
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
 ) : Structure() {
     class UniffiByValue(
         `onDisplay`: UniffiCallbackInterfaceEngineEventsMethod0? = null,
-        `onCommit`: UniffiCallbackInterfaceEngineEventsMethod1? = null,
-        `onDeciderError`: UniffiCallbackInterfaceEngineEventsMethod2? = null,
+        `onCandidates`: UniffiCallbackInterfaceEngineEventsMethod1? = null,
+        `onCommit`: UniffiCallbackInterfaceEngineEventsMethod2? = null,
+        `onDeciderError`: UniffiCallbackInterfaceEngineEventsMethod3? = null,
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-    ): UniffiVTableCallbackInterfaceEngineEvents(`onDisplay`,`onCommit`,`onDeciderError`,`uniffiFree`,), Structure.ByValue
+    ): UniffiVTableCallbackInterfaceEngineEvents(`onDisplay`,`onCandidates`,`onCommit`,`onDeciderError`,`uniffiFree`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceEngineEvents) {
         `onDisplay` = other.`onDisplay`
+        `onCandidates` = other.`onCandidates`
         `onCommit` = other.`onCommit`
         `onDeciderError` = other.`onDeciderError`
         `uniffiFree` = other.`uniffiFree`
     }
 
 }
+
 
 
 
@@ -907,6 +914,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_ime_ffi_checksum_method_engineevents_on_display(
     ): Short
+    fun uniffi_ime_ffi_checksum_method_engineevents_on_candidates(
+    ): Short
     fun uniffi_ime_ffi_checksum_method_engineevents_on_commit(
     ): Short
     fun uniffi_ime_ffi_checksum_method_engineevents_on_decider_error(
@@ -940,10 +949,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_ime_ffi_checksum_method_engineevents_on_display() != 16957.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_ime_ffi_checksum_method_engineevents_on_commit() != 4057.toShort()) {
+    if (lib.uniffi_ime_ffi_checksum_method_engineevents_on_candidates() != 22633.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_ime_ffi_checksum_method_engineevents_on_decider_error() != 1618.toShort()) {
+    if (lib.uniffi_ime_ffi_checksum_method_engineevents_on_commit() != 40154.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ime_ffi_checksum_method_engineevents_on_decider_error() != 23837.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -992,6 +1004,29 @@ inline fun <T : Disposable?, R> T.use(block: (T) -> R) =
  * @suppress
  * */
 object NoPointer
+
+/**
+ * @suppress
+ */
+public object FfiConverterUInt: FfiConverter<UInt, Int> {
+    override fun lift(value: Int): UInt {
+        return value.toUInt()
+    }
+
+    override fun read(buf: ByteBuffer): UInt {
+        return lift(buf.getInt())
+    }
+
+    override fun lower(value: UInt): Int {
+        return value.toInt()
+    }
+
+    override fun allocationSize(value: UInt) = 4UL
+
+    override fun write(value: UInt, buf: ByteBuffer) {
+        buf.putInt(value.toInt())
+    }
+}
 
 /**
  * @suppress
@@ -1458,6 +1493,12 @@ data class EngineConfig (
      * Used only when `converter` is MozcBridge.
      */
     var `mozcBridgeCommand`: kotlin.String?, 
+    /**
+     * Path to the reading -> surfaces TSV dictionary file.
+     * Used only when `converter` is Dict; the shell copies its
+     * bundled dictionary asset to a readable path and passes it here.
+     */
+    var `dictPath`: kotlin.String?, 
     var `decider`: DeciderKind, 
     /**
      * Gemini API key, supplied by the shell from its platform secret
@@ -1480,6 +1521,7 @@ public object FfiConverterTypeEngineConfig: FfiConverterRustBuffer<EngineConfig>
             FfiConverterULong.read(buf),
             FfiConverterTypeConverterKind.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterTypeDeciderKind.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterDouble.read(buf),
@@ -1490,6 +1532,7 @@ public object FfiConverterTypeEngineConfig: FfiConverterRustBuffer<EngineConfig>
             FfiConverterULong.allocationSize(value.`idleMs`) +
             FfiConverterTypeConverterKind.allocationSize(value.`converter`) +
             FfiConverterOptionalString.allocationSize(value.`mozcBridgeCommand`) +
+            FfiConverterOptionalString.allocationSize(value.`dictPath`) +
             FfiConverterTypeDeciderKind.allocationSize(value.`decider`) +
             FfiConverterOptionalString.allocationSize(value.`geminiApiKey`) +
             FfiConverterDouble.allocationSize(value.`confidenceThreshold`)
@@ -1499,6 +1542,7 @@ public object FfiConverterTypeEngineConfig: FfiConverterRustBuffer<EngineConfig>
             FfiConverterULong.write(value.`idleMs`, buf)
             FfiConverterTypeConverterKind.write(value.`converter`, buf)
             FfiConverterOptionalString.write(value.`mozcBridgeCommand`, buf)
+            FfiConverterOptionalString.write(value.`dictPath`, buf)
             FfiConverterTypeDeciderKind.write(value.`decider`, buf)
             FfiConverterOptionalString.write(value.`geminiApiKey`, buf)
             FfiConverterDouble.write(value.`confidenceThreshold`, buf)
@@ -1511,7 +1555,12 @@ public object FfiConverterTypeEngineConfig: FfiConverterRustBuffer<EngineConfig>
 enum class ConverterKind {
     
     BUILTIN,
-    MOZC_BRIDGE;
+    MOZC_BRIDGE,
+    /**
+     * TSV dictionary converter (see DictConverter in ime-adapters).
+     * The Android path: the Mozc bridge process cannot run there.
+     */
+    DICT;
     companion object
 }
 
@@ -1592,6 +1641,15 @@ sealed class Op {
     object FlushRomaji : Op()
     
     
+    /**
+     * Apply the candidate at this index of the last candidate list
+     * (candidate-bar tap in the shell).
+     */
+    data class SelectCandidate(
+        val `index`: kotlin.UInt) : Op() {
+        companion object
+    }
+    
     object Commit : Op()
     
     
@@ -1622,9 +1680,12 @@ public object FfiConverterTypeOp : FfiConverterRustBuffer<Op>{
                 )
             3 -> Op.Backspace
             4 -> Op.FlushRomaji
-            5 -> Op.Commit
-            6 -> Op.Cancel
-            7 -> Op.SetLeftContext(
+            5 -> Op.SelectCandidate(
+                FfiConverterUInt.read(buf),
+                )
+            6 -> Op.Commit
+            7 -> Op.Cancel
+            8 -> Op.SetLeftContext(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -1656,6 +1717,13 @@ public object FfiConverterTypeOp : FfiConverterRustBuffer<Op>{
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
+            )
+        }
+        is Op.SelectCandidate -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
             )
         }
         is Op.Commit -> {
@@ -1699,16 +1767,21 @@ public object FfiConverterTypeOp : FfiConverterRustBuffer<Op>{
                 buf.putInt(4)
                 Unit
             }
-            is Op.Commit -> {
+            is Op.SelectCandidate -> {
                 buf.putInt(5)
+                FfiConverterUInt.write(value.`index`, buf)
                 Unit
             }
-            is Op.Cancel -> {
+            is Op.Commit -> {
                 buf.putInt(6)
                 Unit
             }
-            is Op.SetLeftContext -> {
+            is Op.Cancel -> {
                 buf.putInt(7)
+                Unit
+            }
+            is Op.SetLeftContext -> {
+                buf.putInt(8)
                 FfiConverterString.write(value.`text`, buf)
                 Unit
             }
@@ -1734,6 +1807,13 @@ public interface EngineEvents {
      * `confidence` carries the decider probability when there is one.
      */
     fun `onDisplay`(`display`: kotlin.String, `decided`: kotlin.Boolean, `confidence`: kotlin.Double?)
+    
+    /**
+     * The candidate list changed (candidate bar in the shell).
+     * `chosen` indexes the candidate currently applied as the
+     * display. An empty list means no decision is pending.
+     */
+    fun `onCandidates`(`candidates`: List<kotlin.String>, `chosen`: kotlin.UInt)
     
     /**
      * A segment was committed; the text also became left context.
@@ -1798,7 +1878,20 @@ internal object uniffiCallbackInterfaceEngineEvents {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onCommit`: UniffiCallbackInterfaceEngineEventsMethod1 {
+    internal object `onCandidates`: UniffiCallbackInterfaceEngineEventsMethod1 {
+        override fun callback(`uniffiHandle`: Long,`candidates`: RustBuffer.ByValue,`chosen`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeEngineEvents.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onCandidates`(
+                    FfiConverterSequenceString.lift(`candidates`),
+                    FfiConverterUInt.lift(`chosen`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onCommit`: UniffiCallbackInterfaceEngineEventsMethod2 {
         override fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeEngineEvents.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -1810,7 +1903,7 @@ internal object uniffiCallbackInterfaceEngineEvents {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onDeciderError`: UniffiCallbackInterfaceEngineEventsMethod2 {
+    internal object `onDeciderError`: UniffiCallbackInterfaceEngineEventsMethod3 {
         override fun callback(`uniffiHandle`: Long,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeEngineEvents.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -1831,6 +1924,7 @@ internal object uniffiCallbackInterfaceEngineEvents {
 
     internal var vtable = UniffiVTableCallbackInterfaceEngineEvents.UniffiByValue(
         `onDisplay`,
+        `onCandidates`,
         `onCommit`,
         `onDeciderError`,
         uniffiFree,
@@ -1910,6 +2004,34 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
         } else {
             buf.put(1)
             FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
+    override fun read(buf: ByteBuffer): List<kotlin.String> {
+        val len = buf.getInt()
+        return List<kotlin.String>(len) {
+            FfiConverterString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.String>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterString.write(it, buf)
         }
     }
 }

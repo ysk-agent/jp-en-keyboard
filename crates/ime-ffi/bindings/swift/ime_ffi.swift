@@ -399,6 +399,22 @@ fileprivate class UniffiHandleMap<T> {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
+    typealias FfiType = UInt32
+    typealias SwiftType = UInt32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
     typealias FfiType = UInt64
     typealias SwiftType = UInt64
@@ -651,6 +667,12 @@ public struct EngineConfig {
      * Used only when `converter` is MozcBridge.
      */
     public var mozcBridgeCommand: String?
+    /**
+     * Path to the reading -> surfaces TSV dictionary file.
+     * Used only when `converter` is Dict; the shell copies its
+     * bundled dictionary asset to a readable path and passes it here.
+     */
+    public var dictPath: String?
     public var decider: DeciderKind
     /**
      * Gemini API key, supplied by the shell from its platform secret
@@ -666,7 +688,12 @@ public struct EngineConfig {
         /**
          * Command line for the Mozc bridge process, split on whitespace.
          * Used only when `converter` is MozcBridge.
-         */mozcBridgeCommand: String?, decider: DeciderKind, 
+         */mozcBridgeCommand: String?, 
+        /**
+         * Path to the reading -> surfaces TSV dictionary file.
+         * Used only when `converter` is Dict; the shell copies its
+         * bundled dictionary asset to a readable path and passes it here.
+         */dictPath: String?, decider: DeciderKind, 
         /**
          * Gemini API key, supplied by the shell from its platform secret
          * store at engine creation. Never persisted by the core.
@@ -675,6 +702,7 @@ public struct EngineConfig {
         self.idleMs = idleMs
         self.converter = converter
         self.mozcBridgeCommand = mozcBridgeCommand
+        self.dictPath = dictPath
         self.decider = decider
         self.geminiApiKey = geminiApiKey
         self.confidenceThreshold = confidenceThreshold
@@ -694,6 +722,9 @@ extension EngineConfig: Equatable, Hashable {
         if lhs.mozcBridgeCommand != rhs.mozcBridgeCommand {
             return false
         }
+        if lhs.dictPath != rhs.dictPath {
+            return false
+        }
         if lhs.decider != rhs.decider {
             return false
         }
@@ -710,6 +741,7 @@ extension EngineConfig: Equatable, Hashable {
         hasher.combine(idleMs)
         hasher.combine(converter)
         hasher.combine(mozcBridgeCommand)
+        hasher.combine(dictPath)
         hasher.combine(decider)
         hasher.combine(geminiApiKey)
         hasher.combine(confidenceThreshold)
@@ -727,6 +759,7 @@ public struct FfiConverterTypeEngineConfig: FfiConverterRustBuffer {
                 idleMs: FfiConverterUInt64.read(from: &buf), 
                 converter: FfiConverterTypeConverterKind.read(from: &buf), 
                 mozcBridgeCommand: FfiConverterOptionString.read(from: &buf), 
+                dictPath: FfiConverterOptionString.read(from: &buf), 
                 decider: FfiConverterTypeDeciderKind.read(from: &buf), 
                 geminiApiKey: FfiConverterOptionString.read(from: &buf), 
                 confidenceThreshold: FfiConverterDouble.read(from: &buf)
@@ -737,6 +770,7 @@ public struct FfiConverterTypeEngineConfig: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.idleMs, into: &buf)
         FfiConverterTypeConverterKind.write(value.converter, into: &buf)
         FfiConverterOptionString.write(value.mozcBridgeCommand, into: &buf)
+        FfiConverterOptionString.write(value.dictPath, into: &buf)
         FfiConverterTypeDeciderKind.write(value.decider, into: &buf)
         FfiConverterOptionString.write(value.geminiApiKey, into: &buf)
         FfiConverterDouble.write(value.confidenceThreshold, into: &buf)
@@ -765,6 +799,11 @@ public enum ConverterKind {
     
     case builtin
     case mozcBridge
+    /**
+     * TSV dictionary converter (see DictConverter in ime-adapters).
+     * The Android path: the Mozc bridge process cannot run there.
+     */
+    case dict
 }
 
 
@@ -782,6 +821,8 @@ public struct FfiConverterTypeConverterKind: FfiConverterRustBuffer {
         
         case 2: return .mozcBridge
         
+        case 3: return .dict
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -796,6 +837,10 @@ public struct FfiConverterTypeConverterKind: FfiConverterRustBuffer {
         
         case .mozcBridge:
             writeInt(&buf, Int32(2))
+        
+        
+        case .dict:
+            writeInt(&buf, Int32(3))
         
         }
     }
@@ -910,6 +955,12 @@ public enum Op {
     )
     case backspace
     case flushRomaji
+    /**
+     * Apply the candidate at this index of the last candidate list
+     * (candidate-bar tap in the shell).
+     */
+    case selectCandidate(index: UInt32
+    )
     case commit
     case cancel
     case setLeftContext(text: String
@@ -937,11 +988,14 @@ public struct FfiConverterTypeOp: FfiConverterRustBuffer {
         
         case 4: return .flushRomaji
         
-        case 5: return .commit
+        case 5: return .selectCandidate(index: try FfiConverterUInt32.read(from: &buf)
+        )
         
-        case 6: return .cancel
+        case 6: return .commit
         
-        case 7: return .setLeftContext(text: try FfiConverterString.read(from: &buf)
+        case 7: return .cancel
+        
+        case 8: return .setLeftContext(text: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -970,16 +1024,21 @@ public struct FfiConverterTypeOp: FfiConverterRustBuffer {
             writeInt(&buf, Int32(4))
         
         
-        case .commit:
+        case let .selectCandidate(index):
             writeInt(&buf, Int32(5))
+            FfiConverterUInt32.write(index, into: &buf)
+            
         
-        
-        case .cancel:
+        case .commit:
             writeInt(&buf, Int32(6))
         
         
-        case let .setLeftContext(text):
+        case .cancel:
             writeInt(&buf, Int32(7))
+        
+        
+        case let .setLeftContext(text):
+            writeInt(&buf, Int32(8))
             FfiConverterString.write(text, into: &buf)
             
         }
@@ -1022,6 +1081,13 @@ public protocol EngineEvents : AnyObject {
      * `confidence` carries the decider probability when there is one.
      */
     func onDisplay(display: String, decided: Bool, confidence: Double?) 
+    
+    /**
+     * The candidate list changed (candidate bar in the shell).
+     * `chosen` indexes the candidate currently applied as the
+     * display. An empty list means no decision is pending.
+     */
+    func onCandidates(candidates: [String], chosen: UInt32) 
     
     /**
      * A segment was committed; the text also became left context.
@@ -1067,6 +1133,32 @@ fileprivate struct UniffiCallbackInterfaceEngineEvents {
                      display: try FfiConverterString.lift(display),
                      decided: try FfiConverterBool.lift(decided),
                      confidence: try FfiConverterOptionDouble.lift(confidence)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onCandidates: { (
+            uniffiHandle: UInt64,
+            candidates: RustBuffer,
+            chosen: UInt32,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceEngineEvents.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onCandidates(
+                     candidates: try FfiConverterSequenceString.lift(candidates),
+                     chosen: try FfiConverterUInt32.lift(chosen)
                 )
             }
 
@@ -1232,6 +1324,31 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
 private enum InitializationResult {
     case ok
     case contractVersionMismatch
@@ -1259,10 +1376,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_ime_ffi_checksum_method_engineevents_on_display() != 16957) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ime_ffi_checksum_method_engineevents_on_commit() != 4057) {
+    if (uniffi_ime_ffi_checksum_method_engineevents_on_candidates() != 22633) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ime_ffi_checksum_method_engineevents_on_decider_error() != 1618) {
+    if (uniffi_ime_ffi_checksum_method_engineevents_on_commit() != 40154) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_ime_ffi_checksum_method_engineevents_on_decider_error() != 23837) {
         return InitializationResult.apiChecksumMismatch
     }
 

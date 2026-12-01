@@ -61,16 +61,40 @@ impl Default for BuiltinConverter {
 }
 
 impl BuiltinConverter {
-    /// Best segmentation as (reading, surfaces) segments, greedy longest
-    /// match with backtracking over the lexicon; unknown runs pass through
-    /// as kana segments of length 1.
+    fn to_lexicon(&self) -> LexiconConverter {
+        LexiconConverter {
+            lexicon: self.lexicon.clone(),
+            max_reading_len: 5,
+            max_candidates: 6,
+        }
+    }
+}
+
+impl Converter for BuiltinConverter {
+    fn candidates(&mut self, req: &ConversionRequest) -> Result<Vec<String>, ImeError> {
+        self.to_lexicon().candidates(req)
+    }
+}
+
+/// Greedy longest-match segmentation over a reading -> surfaces
+/// lexicon, plus per-segment variant generation. Shared by the
+/// built-in demo converter and the TSV dictionary converter.
+pub struct LexiconConverter {
+    lexicon: HashMap<String, Vec<String>>,
+    max_reading_len: usize,
+    max_candidates: usize,
+}
+
+impl LexiconConverter {
+    /// Best segmentation as (reading, surfaces) segments; unknown runs
+    /// pass through as kana segments of length 1.
     fn segment(&self, kana: &str) -> Vec<(String, Vec<String>)> {
         let chars: Vec<char> = kana.chars().collect();
         let mut segs = Vec::new();
         let mut i = 0;
         while i < chars.len() {
             let mut matched: Option<(usize, Vec<String>)> = None;
-            for len in (1..=(chars.len() - i).min(5)).rev() {
+            for len in (1..=(chars.len() - i).min(self.max_reading_len)).rev() {
                 let cand: String = chars[i..i + len].iter().collect();
                 if let Some(surfaces) = self.lexicon.get(&cand) {
                     matched = Some((len, surfaces.clone()));
@@ -94,7 +118,7 @@ impl BuiltinConverter {
     }
 }
 
-impl Converter for BuiltinConverter {
+impl Converter for LexiconConverter {
     fn candidates(&mut self, req: &ConversionRequest) -> Result<Vec<String>, ImeError> {
         let segs = self.segment(&req.kana);
         let base: String = segs.iter().map(|(_, s)| s[0].clone()).collect();
@@ -119,7 +143,66 @@ impl Converter for BuiltinConverter {
                 }
             }
         }
-        Ok(out.into_iter().take(6).collect())
+        Ok(out.into_iter().take(self.max_candidates).collect())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// TSV dictionary converter (Android product path)
+// ---------------------------------------------------------------------------
+
+/// Converter over a reading -> surfaces TSV dictionary generated from
+/// Mozc's dictionary data (tools/gen_dict.py). The TSV is the loose
+/// coupling contract: one line per reading,
+/// `reading<TAB>surface1|surface2|...`, surfaces in rank order.
+/// This is the converter the Android shell uses, since the Mozc bridge
+/// process cannot run on Android.
+pub struct DictConverter {
+    inner: LexiconConverter,
+}
+
+impl DictConverter {
+    pub fn from_tsv_path(path: &str) -> Result<Self, ImeError> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| ImeError::Converter(format!("read dict {path}: {e}")))?;
+        Self::from_tsv_str(&text)
+    }
+
+    pub fn from_tsv_str(text: &str) -> Result<Self, ImeError> {
+        let mut lexicon: HashMap<String, Vec<String>> = HashMap::new();
+        let mut max_reading_len = 1usize;
+        for line in text.lines() {
+            let Some((reading, surfaces)) = line.split_once('\t') else {
+                continue;
+            };
+            let surfaces: Vec<String> =
+                surfaces.split('|').map(|s| s.to_string()).collect();
+            if reading.is_empty() || surfaces.is_empty() {
+                continue;
+            }
+            max_reading_len = max_reading_len.max(reading.chars().count());
+            lexicon.insert(reading.to_string(), surfaces);
+        }
+        if lexicon.is_empty() {
+            return Err(ImeError::Converter("empty dictionary".to_string()));
+        }
+        Ok(DictConverter {
+            inner: LexiconConverter {
+                lexicon,
+                max_reading_len: max_reading_len.min(16),
+                max_candidates: 8,
+            },
+        })
+    }
+
+    pub fn reading_count(&self) -> usize {
+        self.inner.lexicon.len()
+    }
+}
+
+impl Converter for DictConverter {
+    fn candidates(&mut self, req: &ConversionRequest) -> Result<Vec<String>, ImeError> {
+        self.inner.candidates(req)
     }
 }
 
@@ -446,6 +529,21 @@ mod tests {
         assert!(out.contains(&"彼は数学が得意だ".to_string()), "{out:?}");
         assert!(out.contains(&"彼は数学が特異だ".to_string()), "{out:?}");
         assert_eq!(out[0], "彼は数学が得意だ");
+    }
+
+    #[test]
+    fn dict_converter_segments_and_varies() {
+        let tsv = "わたし\t私\nは\tは\nがっこう\t学校|月光\nへ\tへ\nいく\t行く\n";
+        let mut c = DictConverter::from_tsv_str(tsv).unwrap();
+        assert_eq!(c.reading_count(), 5);
+        let out = c
+            .candidates(&ConversionRequest {
+                kana: "わたしはがっこうへいく".into(),
+                left_context: String::new(),
+            })
+            .unwrap();
+        assert_eq!(out[0], "私は学校へ行く");
+        assert!(out.contains(&"私は月光へ行く".to_string()), "{out:?}");
     }
 
     #[test]

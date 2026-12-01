@@ -108,6 +108,12 @@ pub struct Engine {
     romaji_buffer: String,
     left_context: String,
     display: Option<String>,
+    /// Candidate list from the most recent idle decision, in converter
+    /// order, with `chosen_index` pointing at the applied display.
+    /// Cleared whenever the composition is edited. Shells render this
+    /// as the candidate bar; `select_candidate` applies a user tap.
+    last_candidates: Vec<String>,
+    chosen_index: usize,
     version: u64,
     decided_version: Option<u64>,
     last_input_at: Option<Instant>,
@@ -130,6 +136,8 @@ impl Engine {
             romaji_buffer: String::new(),
             left_context: String::new(),
             display: None,
+            last_candidates: Vec::new(),
+            chosen_index: 0,
             version: 0,
             decided_version: None,
             last_input_at: None,
@@ -160,6 +168,37 @@ impl Engine {
         self.display.clone().unwrap_or_else(|| self.kana.clone())
     }
 
+    /// Candidates from the most recent idle decision (empty until the
+    /// first one, and after any composition edit).
+    pub fn last_candidates(&self) -> &[String] {
+        &self.last_candidates
+    }
+
+    /// Index into `last_candidates` of the currently applied display.
+    pub fn chosen_index(&self) -> usize {
+        self.chosen_index
+    }
+
+    /// Apply a user-selected candidate (candidate-bar tap): the display
+    /// becomes that candidate and stays decided for this composition
+    /// version. Returns false when the index is out of range.
+    pub fn select_candidate(&mut self, index: usize) -> bool {
+        match self.last_candidates.get(index) {
+            Some(candidate) => {
+                self.display = Some(candidate.clone());
+                self.chosen_index = index;
+                self.decided_version = Some(self.version);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn clear_candidates(&mut self) {
+        self.last_candidates.clear();
+        self.chosen_index = 0;
+    }
+
     fn touch(&mut self) {
         self.version += 1;
         self.last_input_at = Some(Instant::now());
@@ -168,6 +207,7 @@ impl Engine {
     /// Feed kana directly (Android flick input path).
     pub fn push_kana(&mut self, s: &str) {
         self.kana.push_str(s);
+        self.clear_candidates();
         self.touch();
     }
 
@@ -179,6 +219,7 @@ impl Engine {
         self.romaji_buffer = rest;
         if !kana.is_empty() {
             self.kana.push_str(&kana);
+            self.clear_candidates();
             self.touch();
         }
         kana
@@ -190,6 +231,7 @@ impl Engine {
         self.romaji_buffer.clear();
         if !flushed.is_empty() {
             self.kana.push_str(&flushed);
+            self.clear_candidates();
             self.touch();
         }
     }
@@ -197,6 +239,7 @@ impl Engine {
     pub fn backspace(&mut self) {
         self.kana.pop();
         self.display = None;
+        self.clear_candidates();
         self.touch();
     }
 
@@ -207,6 +250,7 @@ impl Engine {
         self.romaji_buffer.clear();
         self.display = None;
         self.decided_version = None;
+        self.clear_candidates();
         self.touch();
     }
 
@@ -219,6 +263,7 @@ impl Engine {
         self.romaji_buffer.clear();
         self.display = None;
         self.decided_version = None;
+        self.clear_candidates();
         self.touch();
         out
     }
@@ -255,8 +300,8 @@ impl Engine {
         if candidates.is_empty() {
             return Ok(IdleOutcome::NotReady);
         }
-        let (display, decided, confidence) = if candidates.len() == 1 {
-            (candidates[0].clone(), false, None)
+        let (display, decided, confidence, chosen) = if candidates.len() == 1 {
+            (candidates[0].clone(), false, None, 0)
         } else {
             let choice_req = ChoiceRequest {
                 state: format!("{}{}", self.left_context, self.kana),
@@ -268,10 +313,10 @@ impl Engine {
             let answer = decider.choose(&choice_req)?;
             let conf = answer.confidence();
             if conf >= self.confidence_threshold {
-                (candidates[answer.index].clone(), true, Some(conf))
+                (candidates[answer.index].clone(), true, Some(conf), answer.index)
             } else {
                 // Low confidence: keep the converter's top candidate.
-                (candidates[0].clone(), true, Some(conf))
+                (candidates[0].clone(), true, Some(conf), 0)
             }
         };
         if self.version != snapshot_version {
@@ -279,6 +324,8 @@ impl Engine {
         }
         self.display = Some(display.clone());
         self.decided_version = Some(self.version);
+        self.last_candidates = candidates;
+        self.chosen_index = chosen;
         Ok(IdleOutcome::Applied {
             display,
             decided,
@@ -487,6 +534,25 @@ mod tests {
             IdleOutcome::Applied { display, .. } => assert_eq!(display, "保証"),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn select_candidate_applies_tapped_candidate() {
+        let mut e = Engine::new(Duration::from_millis(1000));
+        e.push_kana("とくい");
+        let v = e.version();
+        let mut conv = FixedConverter(vec!["得意".into(), "特異".into()]);
+        let mut dec = FixedDecider(0, 0.9);
+        e.on_idle(v, &mut conv, &mut dec).unwrap();
+        assert_eq!(e.last_candidates().len(), 2);
+        assert_eq!(e.chosen_index(), 0);
+        assert!(e.select_candidate(1));
+        assert_eq!(e.display(), "特異");
+        assert_eq!(e.chosen_index(), 1);
+        assert!(!e.select_candidate(5));
+        // Editing the composition clears the candidate list.
+        e.push_kana("だ");
+        assert!(e.last_candidates().is_empty());
     }
 
     #[test]

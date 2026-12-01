@@ -14,7 +14,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ime_adapters::{
-    BuiltinConverter, FirstChoiceDecider, GeminiDecider, HeuristicDecider,
+    BuiltinConverter, DictConverter, FirstChoiceDecider, GeminiDecider, HeuristicDecider,
     MozcBridgeConverter,
 };
 use ime_core::{Converter, Decider, Engine, IdleOutcome};
@@ -25,6 +25,9 @@ uniffi::setup_scaffolding!();
 pub enum ConverterKind {
     Builtin,
     MozcBridge,
+    /// TSV dictionary converter (see DictConverter in ime-adapters).
+    /// The Android path: the Mozc bridge process cannot run there.
+    Dict,
 }
 
 #[derive(uniffi::Enum)]
@@ -41,6 +44,10 @@ pub struct EngineConfig {
     /// Command line for the Mozc bridge process, split on whitespace.
     /// Used only when `converter` is MozcBridge.
     pub mozc_bridge_command: Option<String>,
+    /// Path to the reading -> surfaces TSV dictionary file.
+    /// Used only when `converter` is Dict; the shell copies its
+    /// bundled dictionary asset to a readable path and passes it here.
+    pub dict_path: Option<String>,
     pub decider: DeciderKind,
     /// Gemini API key, supplied by the shell from its platform secret
     /// store at engine creation. Never persisted by the core.
@@ -57,6 +64,9 @@ pub enum Op {
     PushRomaji { text: String },
     Backspace,
     FlushRomaji,
+    /// Apply the candidate at this index of the last candidate list
+    /// (candidate-bar tap in the shell).
+    SelectCandidate { index: u32 },
     Commit,
     Cancel,
     SetLeftContext { text: String },
@@ -70,6 +80,10 @@ pub trait EngineEvents: Send + Sync {
     /// decider (or the single-candidate path) produced the display;
     /// `confidence` carries the decider probability when there is one.
     fn on_display(&self, display: String, decided: bool, confidence: Option<f64>);
+    /// The candidate list changed (candidate bar in the shell).
+    /// `chosen` indexes the candidate currently applied as the
+    /// display. An empty list means no decision is pending.
+    fn on_candidates(&self, candidates: Vec<String>, chosen: u32);
     /// A segment was committed; the text also became left context.
     fn on_commit(&self, text: String);
     /// The decider failed (offline, quota, error). The composition
@@ -140,6 +154,13 @@ fn run_worker(config: EngineConfig, rx: Receiver<WorkerMsg>, events: Box<dyn Eng
                 Box::new(MozcBridgeConverter::new(cmd))
             }
         }
+        ConverterKind::Dict => match config.dict_path.as_deref() {
+            Some(path) => match DictConverter::from_tsv_path(path) {
+                Ok(dict) => Box::new(dict),
+                Err(_) => Box::new(BuiltinConverter::default()),
+            },
+            None => Box::new(BuiltinConverter::default()),
+        },
     };
     let mut decider: Box<dyn Decider> = match config.decider {
         DeciderKind::First => Box::new(FirstChoiceDecider),
@@ -169,7 +190,13 @@ fn run_worker(config: EngineConfig, rx: Receiver<WorkerMsg>, events: Box<dyn Eng
                     display,
                     decided,
                     confidence,
-                }) => events.on_display(display, decided, confidence),
+                }) => {
+                    events.on_display(display, decided, confidence);
+                    events.on_candidates(
+                        engine.last_candidates().to_vec(),
+                        engine.chosen_index() as u32,
+                    );
+                }
                 Ok(_) => {}
                 Err(e) => events.on_decider_error(e.to_string()),
             }
@@ -197,6 +224,11 @@ fn apply_op(engine: &mut Engine, op: Op, events: &dyn EngineEvents) {
             engine.flush_romaji();
             events.on_display(engine.display(), false, None);
         }
+        Op::SelectCandidate { index } => {
+            if engine.select_candidate(index as usize) {
+                events.on_display(engine.display(), true, None);
+            }
+        }
         Op::Commit => {
             let text = engine.commit();
             events.on_commit(text);
@@ -208,8 +240,16 @@ fn apply_op(engine: &mut Engine, op: Op, events: &dyn EngineEvents) {
         }
         Op::SetLeftContext { text } => {
             engine.set_left_context(&text);
+            return;
         }
     }
+    // Keep the shell's candidate bar in sync: composition edits clear
+    // the list in the core, selection moves `chosen`, commit/cancel
+    // empty it.
+    events.on_candidates(
+        engine.last_candidates().to_vec(),
+        engine.chosen_index() as u32,
+    );
 }
 
 #[cfg(test)]
@@ -221,10 +261,14 @@ mod tests {
     struct Recorder {
         displays: StdMutex<Vec<(String, bool, Option<f64>)>>,
         commits: StdMutex<Vec<String>>,
+        candidates: StdMutex<Vec<(Vec<String>, u32)>>,
     }
     impl EngineEvents for Recorder {
         fn on_display(&self, display: String, decided: bool, confidence: Option<f64>) {
             self.displays.lock().unwrap().push((display, decided, confidence));
+        }
+        fn on_candidates(&self, candidates: Vec<String>, chosen: u32) {
+            self.candidates.lock().unwrap().push((candidates, chosen));
         }
         fn on_commit(&self, text: String) {
             self.commits.lock().unwrap().push(text);
@@ -240,6 +284,7 @@ mod tests {
                 idle_ms: 100,
                 converter: ConverterKind::Builtin,
                 mozc_bridge_command: None,
+                dict_path: None,
                 decider: DeciderKind::Heuristic,
                 gemini_api_key: None,
                 confidence_threshold: 0.5,
@@ -256,6 +301,13 @@ mod tests {
             "displays: {displays:?}"
         );
         drop(displays);
+        // The candidate bar received the decided list with a chosen index.
+        let cands = recorder.candidates.lock().unwrap();
+        assert!(
+            cands.iter().any(|(list, _)| list.iter().any(|c| c == "彼は数学が得意だ")),
+            "candidates: {cands:?}"
+        );
+        drop(cands);
         engine.handle_op(Op::Commit);
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(recorder.commits.lock().unwrap().as_slice(), ["彼は数学が得意だ"]);
@@ -266,6 +318,9 @@ mod tests {
     impl EngineEvents for RecorderProxy {
         fn on_display(&self, d: String, decided: bool, c: Option<f64>) {
             self.0.on_display(d, decided, c)
+        }
+        fn on_candidates(&self, candidates: Vec<String>, chosen: u32) {
+            self.0.on_candidates(candidates, chosen)
         }
         fn on_commit(&self, t: String) {
             self.0.on_commit(t)

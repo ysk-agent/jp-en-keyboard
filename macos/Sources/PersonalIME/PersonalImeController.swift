@@ -24,6 +24,7 @@ class PersonalImeController: IMKInputController {
                 idleMs: 1000,
                 converter: .builtin,
                 mozcBridgeCommand: nil,
+                dictPath: nil,
                 decider: .heuristic,
                 geminiApiKey: nil,
                 confidenceThreshold: 0.5
@@ -122,6 +123,11 @@ final class EventsHandler: EngineEvents {
 
     func onDisplay(display: String, decided: Bool, confidence: Double?) {
         controller?.applyDisplay(display)
+    }
+
+    func onCandidates(candidates: [String], chosen: UInt32) {
+        // v0.0.1 Mac shell has no candidate bar yet; the decided
+        // display already arrives through onDisplay.
     }
 
     func onCommit(text: String) {
