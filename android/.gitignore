@@ -1,0 +1,6 @@
+.gradle/
+**/build/
+# cargo-ndk output, rebuilt in CI
+app/src/main/jniLibs/
+# UniFFI Kotlin bindings are copied from crates/ime-ffi/bindings in CI
+app/src/main/java/uniffi/
